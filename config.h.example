@@ -1,0 +1,74 @@
+#pragma once
+
+// Copy this file to `config.h` and fill in your own values.
+// `config.h` is git-ignored because it holds real WiFi credentials.
+
+// ── WiFi networks ─────────────────────────────────────────────────────────
+// Device scans and connects to whichever known network is visible, then
+// polls that site's pfSense (via SNMP) for WAN bandwidth.
+struct WifiNetwork {
+    const char* ssid;
+    const char* password;
+    const char* pfsenseHost;   // SNMP target for this site's WAN
+    int         wanIfIndex;    // ifIndex of the WAN interface to poll
+    const char* label;         // for Serial logging / on-screen display
+};
+
+// Find wanIfIndex for your WAN interface with e.g.
+//   snmpwalk -v2c -c <community> <pfsenseHost> IF-MIB::ifName
+const WifiNetwork NETWORKS[] = {
+    { "YOUR_SSID",       "YOUR_WIFI_PASSWORD",  "192.168.1.1", 1, "home" },
+    // { "SECOND_SSID",  "SECOND_PASSWORD",     "192.168.2.1", 2, "work" },
+};
+const int NETWORK_COUNT = sizeof(NETWORKS) / sizeof(NETWORKS[0]);
+
+// ── SNMP ─────────────────────────────────────────────────────────────────
+const char* const SNMP_COMMUNITY = "public";
+const unsigned long POLL_INTERVAL_MS = 3000;
+
+// ── Recovery ───────────────────────────────────────────────────────────────
+// While WiFi is down the gauge keeps rendering and a fresh WiFi.begin() is
+// issued at this interval, instead of blocking loop() until reconnected.
+const unsigned long WIFI_RETRY_MS = 15000;
+// Hardware task watchdog on the loop task: reboots if loop() stops running
+// (a genuine hang) for this long. Normal loop passes take well under 100ms.
+const uint32_t WDT_TIMEOUT_MS = 30000;
+// Application-level watchdog: reboots if no fresh SNMP data has arrived for
+// this long, whatever the cause (WiFi never coming back, UDP socket wedged,
+// firewall stopped answering). A reboot redoes the WiFi scan from scratch.
+const unsigned long STALE_DATA_RESTART_MS = 10UL * 60UL * 1000UL;
+
+// ── Averaging periods ────────────────────────────────────────────────────
+// Several exponential moving averages in parallel, one per time constant
+// below — cheap to compute (no sample history needed), same trick as the
+// Unix load average. Index 0 = most responsive, index 2 = smoothest.
+enum AvgPeriod { PERIOD_NEEDLE, PERIOD_BAR_10S, PERIOD_BAR_1M, PERIOD_COUNT };
+const double PERIOD_TAU_SEC[PERIOD_COUNT] = { 1.0, 10.0, 60.0 }; // 1s / 10s / 1m
+const char* const PERIOD_LABEL[PERIOD_COUNT] = { "1s", "10s", "1m" };
+
+// ── Display (GC9A01, 1.28" round, 240x240) ──────────────────────────────
+// Pin mapping for the ESP32-S3 "128SPIT" round-display dev board.
+const int PIN_LCD_CS   = 2;
+const int PIN_LCD_DC   = 18;
+const int PIN_LCD_SCK  = 3;
+const int PIN_LCD_MOSI = 10;
+const int PIN_LCD_RST  = 21;
+const int PIN_LCD_BL   = 42;  // PWM-capable backlight pin (GFX_BL)
+
+// ── Gauge visual design (ported from speedometer_sim.pde) ──────────────────
+// Log scale so idle traffic (~1Mbps) and a gigabit burst both stay legible
+// on the same dial — see fracForValue() in the .ino for the mapping.
+const float GAUGE_MIN_MBPS = 1.0;
+const float GAUGE_MAX_MBPS = 1000.0;
+const float GAUGE_MIN_VISIBLE_FRAC = 0.015; // floor so near-zero still shows a sliver, not nothing
+const float GAUGE_NEEDLE_SMOOTH_TAU = 0.2;  // seconds; glide constant for the 1s band only
+const float GAUGE_ARC_STROKE_PX = 6.0;
+
+// Download sits at the outer three radii (yellow/orange/red heat gradient);
+// upload continues inward (green/blue/purple) — six concentric bands total,
+// no needle. Each band is drawn twice: a half-brightness arc out to its
+// recent peak-hold, then a full-brightness arc on top for the current value.
+const float PERIOD_RADIUS[PERIOD_COUNT]         = { 92, 78, 64 };
+const uint8_t PERIOD_COLOR_RGB[PERIOD_COUNT][3] = { {255,220,0}, {255,140,0}, {255,70,70} };
+const float PERIOD_RADIUS_OUT[PERIOD_COUNT]         = { 50, 36, 22 };
+const uint8_t PERIOD_COLOR_RGB_OUT[PERIOD_COUNT][3] = { {40,220,90}, {60,140,255}, {180,70,220} };

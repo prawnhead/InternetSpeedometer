@@ -1,0 +1,13 @@
+# Secrets — real WiFi credentials live here, never commit
+config.h
+
+# Large firmware binaries, not source
+firmware_backups/
+
+# Third-party vendor docs & example code (kept locally only)
+vendor_docs/
+
+# macOS / build cruft
+.DS_Store
+build/
+*.bin
